@@ -22,7 +22,7 @@ services:
     ports:
       - "8545:8545" # rpc
       - "8546:8546" # ws
-      - "9001:9001" # metrics
+      - "127.0.0.1:9001:9001" # metrics
     command:
       - node
       - --chain=/genesis.json
@@ -84,9 +84,9 @@ services:
             cpus: 2
             memory: 12g
     ports:
-      - "7545:7545"       # op-node rpc
+      - "127.0.0.1:7545:7545" # op-node rpc
       - "30003:30003/tcp" # p2p
-      - "7300:7300"       # metrics
+      - "127.0.0.1:7300:7300" # metrics
     command:
       - op-node
       - --l1=${L1_RPC_URL:?set L1_RPC_URL in .env}
