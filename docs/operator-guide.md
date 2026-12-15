@@ -85,13 +85,16 @@ On systemd, everything under `/opt/rise-node/etc` and the unit files is **rewrit
 |---|---|---|---|---|
 | 8545 / 8546 | RPC HTTP / WS | `0.0.0.0` | `0.0.0.0` | only if you serve RPC |
 | 30003/tcp | op-node P2P | `0.0.0.0` | `0.0.0.0` | not needed: the node dials the static peers, so only **outbound** to their 30003 must be allowed |
-| 7545 | op-node RPC | `127.0.0.1` | `0.0.0.0` | **no** |
-| 9001 / 7300 | metrics (rise-exec / op-node) | `127.0.0.1` | `0.0.0.0` | **no** |
+| 7545 | op-node RPC | `127.0.0.1` | `127.0.0.1` | **no** |
+| 9001 / 7300 | metrics (rise-exec / op-node) | `127.0.0.1` | `127.0.0.1` | **no** |
+| 3000 / 9090 | Grafana / Prometheus | — | `127.0.0.1` | **no** |
 
-Docker publishes every port on all interfaces, and its iptables rules **bypass host firewalls such as ufw**
-([Docker docs](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw)).
-Keep 7545, the metrics ports and Grafana / Prometheus (3000 / 9090) private by binding them to loopback in `docker-compose.override.yml`
-(`!override` needs Docker Compose v2.24.4+), or block them in your cloud firewall:
+Docker's iptables rules **bypass host firewalls such as ufw**
+([Docker docs](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw)),
+so the compose files publish 7545, the metrics ports and Grafana / Prometheus on loopback only.
+8545 / 8546 and 30003 are published on all interfaces: restrict them in your cloud firewall, not ufw.
+To scrape metrics from another host, rebind that one port in `docker-compose.override.yml`
+(`!override` needs Docker Compose v2.24.4+) and restrict it in your cloud firewall:
 
 ```yaml
 services:
@@ -99,18 +102,7 @@ services:
     ports: !override
       - "8545:8545"
       - "8546:8546"
-      - "127.0.0.1:9001:9001"
-  rise-node:
-    ports: !override
-      - "127.0.0.1:7545:7545"
-      - "30003:30003/tcp"
-      - "127.0.0.1:7300:7300"
-  prometheus:
-    ports: !override
-      - "127.0.0.1:9090:9090"
-  grafana:
-    ports: !override
-      - "127.0.0.1:3000:3000"
+      - "<private-ip>:9001:9001"
 ```
 
 The bundled Prometheus scrapes over the compose network, so it keeps working.
@@ -254,6 +246,6 @@ cast block "$N" -f hash -r "$(sed -n 's/^PUBLIC_RPC=//p' "env.$NETWORK")"
 - **Upgrade only through git:** `git pull --ff-only`, then re-run the installer or `dc up -d`. Don't hand-edit generated files or `docker-compose.yml`. Use `.env`, drop-ins and override files.
 - **Stop cleanly** and give rise-exec its time to shut down. A killed database may need a snapshot restore.
 - **Keep `.env` minimal:** only your own values. Copying preset values or tag pins into `.env` stops future peer, DA and version updates from applying.
-- **Keep 7545 and the metrics ports off the public internet.** systemd binds them to loopback by default; Docker publishes them on all interfaces past ufw, so rebind them to loopback ([ports](#ports)) or block them in your cloud firewall.
+- **Keep 7545 and the metrics ports off the public internet.** Both modes bind them to loopback by default. Docker-published ports bypass ufw, so if you rebind one ([ports](#ports)), restrict it in your cloud firewall.
 - **Running several nodes behind a load balancer?** Upgrade one at a time, and wait until it is in sync (`riseops`, or head age under 30s on Docker, see section 4) before moving to the next. Never take down the last healthy one.
 - **Don't run Docker and systemd on the same host at once:** they compete for the same ports.

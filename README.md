@@ -7,19 +7,16 @@ Run a RISE full node, two ways: **Docker Compose** (quickest, bundled monitoring
 
 |                   | Mainnet                                                 | Testnet                      |
 | ----------------- | ------------------------------------------------------- | ---------------------------- |
-| Disk (local NVMe) | **3TB**                                                 | **6TB**                      |
+| Disk (local NVMe) | **6TB** (datadir ~4.3TB in Dec 2026, +~0.7TB/month)     | **6TB**                      |
 | RAM               | **128GB** (64GB min)                                    | 32GB+                        |
 | CPU               | 16 cores, >= 3.5GHz boost (per-core speed > core count) | same                         |
 
 
 - **Local NVMe only** — network volumes (AWS EBS, GCP Hyperdisk/PD) are too slow regardless of IOPS. 
-- Reference shapes (what RISE runs): 
-  - AWS `i8g.4xlarge` 
-  - GCP `z3-highmem-14-standardlssd` 
-  - Bare-metal EPYC 9135 / 128GB / 2×1.92TB NVMe RAID0. 
-  - Local SSD is ephemeral — if the VM is lost, re-restore from snapshot.
+- Reference shape (what RISE's public mainnet replicas run): bare-metal EPYC 9135 / 128GB / 6×1.92TB NVMe RAID0.
+  - Cloud: pick a shape with enough **local** NVMe for the disk figure above; instance-store SSD is ephemeral — if the VM is lost, re-restore from snapshot.
 - **L1 RPC without rate limits** (Sepolia for testnet, Ethereum for mainnet) — best is your own L1 node. A throttled endpoint keeps derivation below chain speed: the node **falls behind forever**. With a paid provider, set `L1_RPC_KIND=<provider>` (+ `L1_TRUST_RPC=true`) in `.env`.
-- **Firewall**: open `30003/tcp` (P2P). Block `8545`/`8546` unless serving RPC. Docker: also block `3000` (Grafana admin/admin), `9090` (Prometheus, no auth), `7545`, `9001`/`7300`.
+- **Firewall**: open `30003/tcp` (P2P). Block `8545`/`8546` unless serving RPC. Docker publishes `7545`, `9001`/`7300`, `3000` (Grafana admin/admin) and `9090` (Prometheus, no auth) on loopback only — keep it that way: Docker-published ports bypass ufw.
 
 
 
@@ -52,20 +49,21 @@ Peers, DA, version pins, tuning live in the git-managed `env.testnet` / `env.mai
 
 ## 2. Snapshot — mainnet, BEFORE first start
 
-Daily: `https://snapshot.mainnet.risechain.com/rise-mainnet.snapshot_{YYYYMMDD}.tar.zst` (yesterday always exists). Contains `l2_data` + `safedb_data` — extract directly under your data dir. Testnet: no snapshot, syncs from genesis.
+Daily: `https://snapshot.mainnet.risechain.com/rise-mainnet.snapshot_{YYYYMMDD}.tar.zst` — published around 03:00 UTC the next day, kept about two weeks. Contains only `l2_data` (SafeDB dropped in v0.7.0) — extract directly under your data dir. Testnet: no snapshot, syncs from genesis.
 
 ```sh
 apt install -y zstd aria2   # dnf: zstd only (aria2 needs EPEL; streaming needs neither)
 
 # streaming (no space needed for the archive):
 mkdir -p /mnt/data && cd /mnt/data
-curl -sL https://snapshot.mainnet.risechain.com/rise-mainnet.snapshot_20260822.tar.zst | tar -I zstd -x
+D=$(date -u -d '2 days ago' +%Y%m%d)   # yesterday's may not be up yet
+curl -fL "https://snapshot.mainnet.risechain.com/rise-mainnet.snapshot_$D.tar.zst" | tar -I zstd -x
 
-# or resumable download (~875GB extra space):
+# or resumable download (~1.8TB extra space, growing):
 aria2c -o snap.tar.zst -s14 -x14 -k100M <url> && tar -I zstd -xvf snap.tar.zst
 ```
 
-Switching from a genesis-synced node: stop it, delete `l2_data` + `safedb_data`, extract, start.
+Switching from a genesis-synced node: stop it, delete `l2_data` + any leftover `safedb_data`, extract, start.
 
 ## 3a. Run with Docker
 
@@ -76,7 +74,7 @@ NETWORK=$(sed -n 's/^NETWORK=//p' .env)
 docker compose --env-file "env.$NETWORK" --env-file .env -p rise -f docker-compose.yml -f monitor.yml up -d
 ```
 
-Grafana at `:3000` (admin/admin).
+Grafana at `127.0.0.1:3000` (admin/admin) — from your machine: `ssh -L 3000:127.0.0.1:3000 <host>`.
 
 ![dashboard](./assets/dashboard.png)
 
@@ -165,7 +163,8 @@ Rollback doesn't downgrade the database — if the newer version migrated the da
 | ----------- | ------------- | ---------------------------- |
 | 8545 / 8546 | HTTP RPC / WS | 0.0.0.0 — firewall as needed |
 | 30003       | P2P           | open publicly                |
-| 7545        | op-node RPC   | loopback only (native)       |
-| 9001 / 7300 | metrics       | loopback only (native)       |
+| 7545        | op-node RPC   | loopback only                |
+| 9001 / 7300 | metrics       | loopback only                |
+| 3000 / 9090 | Grafana / Prometheus (docker) | loopback only |
 
 
