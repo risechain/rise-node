@@ -59,7 +59,7 @@ services:
       - RISE_WITNESS_CONCURRENCY=${RISE_WITNESS_CONCURRENCY:-0}
       # upstream WS: subscribe to shreds + forward eth_sendRawTransaction (RISE_DISABLE_SHRED=true keeps forwarding only)
       - RISE_UPSTREAM_WS_URL=${RISE_UPSTREAM_WS_URL:?set via --env-file env.mainnet or env.testnet}
-      - RISE_DISABLE_SHRED=${RISE_DISABLE_SHRED:-false}
+      - RISE_DISABLE_SHRED=${RISE_DISABLE_SHRED:-true}
     volumes:
       - "/mnt/data/l2_data:/db"
       - "l2_ipc:/ipc"
