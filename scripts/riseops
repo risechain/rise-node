@@ -50,14 +50,17 @@ def rpc(url, method, params=None):
         body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params or [], "id": 1}).encode()
         # default Python-urllib UA is blocked by the public RPC WAF
         req = urllib.request.Request(url, body, {"content-type": "application/json", "user-agent": "riseops/1.0"})
-        return json.load(urllib.request.urlopen(req, timeout=3)).get("result")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.load(resp)
+        return data.get("result") if isinstance(data, dict) else None
     except Exception:
         return None
 
 # op_node_default_refs_number{layer=..,type=..} -> {(layer, type): int}
 def refs(url):
     try:
-        text = urllib.request.urlopen(url, timeout=3).read().decode()
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
     except Exception:
         return None
     pat = re.compile(r'^op_node_default_refs_number\{layer="([^"]+)",type="([^"]+)"\} (\S+)$', re.M)
@@ -76,7 +79,7 @@ if cid:
     chain += f" {C['DIM']}(id {int(cid, 16)}){C['RST']}"
 print(chain)
 
-if head:
+if isinstance(head, dict) and head.get("number") and head.get("timestamp"):
     n, age = int(head["number"], 16), max(0, int(time.time()) - int(head["timestamp"], 16))
     col = C["GRN"] if age < 30 else (C["YLW"] if age < 300 else C["RED"])
     verdict = "in sync" if age < 30 else ("lagging" if age < 300 else "STALLED")
